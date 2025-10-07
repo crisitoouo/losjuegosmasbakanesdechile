@@ -1,0 +1,969 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Los Juegos Más Bacanes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        @keyframes gradient {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .gradient-bg {
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4, #45b7d1, #96cecf);
+            background-size: 400%;
+            animation: gradient 15s ease infinite;
+        }
+        .game-button {
+            transition: all 0.3s ease;
+            transform: scale(1);
+        }
+        .game-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+        }
+        .card {
+            cursor: pointer;
+            width: 80px;
+            height: 80px;
+            transition: transform 0.5s ease;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+        }
+        .card.flipped {
+            background-color: #3498db;
+            transform: rotateY(180deg);
+        }
+        .card.matched {
+            background-color: #2ecc71;
+        }
+        .card div {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+        }
+        #hangman-input {
+            text-transform: uppercase;
+            transition: all 0.3s ease;
+        }
+        #hangman-input:focus {
+            border-color: #ff6b6b;
+            box-shadow: 0 0 8px rgba(255, 107, 107, 0.5);
+        }
+        canvas {
+            border: 2px solid #333;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+        .status-message {
+            transition: opacity 0.5s ease;
+        }
+    </style>
+</head>
+<body class="font-roboto">
+    <!-- Pantalla de inicio -->
+    <div id="home-screen" class="min-h-screen flex flex-col items-center justify-center gradient-bg text-white">
+        <h1 class="text-5xl font-pacifico mb-8 drop-shadow-lg">¡Los Juegos Más Bacanes!</h1>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl px-4">
+            <button onclick="showModeSelection('hangman')" class="game-button bg-blue-600 text-white p-6 rounded-lg shadow-lg hover:bg-blue-700 flex items-center justify-center gap-2">
+                <span class="text-2xl">🎲</span> Ahorcado
+            </button>
+            <button onclick="showModeSelection('memory')" class="game-button bg-green-600 text-white p-6 rounded-lg shadow-lg hover:bg-green-700 flex items-center justify-center gap-2">
+                <span class="text-2xl">🦒</span> Memoria
+            </button>
+            <button onclick="showModeSelection('snake')" class="game-button bg-red-600 text-white p-6 rounded-lg shadow-lg hover:bg-red-700 flex items-center justify-center gap-2">
+                <span class="text-2xl">🐍</span> Serpiente
+            </button>
+            <button onclick="showModeSelection('tetris')" class="game-button bg-purple-600 text-white p-6 rounded-lg shadow-lg hover:bg-purple-700 flex items-center justify-center gap-2">
+                <span class="text-2xl">🧱</span> Tetris
+            </button>
+        </div>
+    </div>
+
+    <!-- Pantalla de selección de modo -->
+    <div id="mode-selection" class="hidden min-h-screen flex flex-col items-center justify-center gradient-bg text-white">
+        <h2 class="text-4xl font-pacifico mb-8 drop-shadow-lg" id="mode-selection-title"></h2>
+        <div class="grid grid-cols-1 gap-6 max-w-4xl px-4">
+            <button onclick="startGame('normal')" class="game-button bg-blue-500 text-white p-6 rounded-lg shadow-lg hover:bg-blue-600 flex items-center justify-center gap-2">
+                <span class="text-2xl">🎮</span> Modo Normal
+            </button>
+            <button id="competitive-button" onclick="startGame('competitive')" class="game-button bg-red-500 text-white p-6 rounded-lg shadow-lg hover:bg-red-600 flex items-center justify-center gap-2">
+                <span class="text-2xl">🤖</span> Modo Competitivo (vs Bot)
+            </button>
+            <button onclick="backToHome()" class="game-button bg-gray-500 text-white p-6 rounded-lg shadow-lg hover:bg-gray-600 flex items-center justify-center gap-2">
+                <span class="text-2xl">🔙</span> Volver
+            </button>
+        </div>
+    </div>
+
+    <!-- Contenedores de juegos -->
+    <div id="hangman-game" class="hidden container mx-auto py-12 bg-gradient-to-br from-gray-700 to-gray-900 min-h-screen">
+        <h2 class="text-4xl font-pacifico text-white text-center mb-8 drop-shadow-lg">Ahorcado</h2>
+        <div class="bg-white bg-opacity-90 rounded-lg shadow-2xl p-8 max-w-md mx-auto">
+            <p class="text-gray-700 mb-4 text-lg">Adivina la palabra secreta ingresando una letra.</p>
+            <p id="hangman-highscore" class="text-xl mb-4 text-gray-800 font-bold">Mejor Puntuación: 0</p>
+            <div id="hangman-word" class="text-3xl font-mono mb-6 text-gray-800"></div>
+            <div class="flex gap-3 mb-6">
+                <input id="hangman-input" type="text" maxlength="1" class="border-2 border-gray-300 p-3 w-20 text-center rounded-lg text-lg" placeholder="Letra">
+                <button id="hangman-guess" class="bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-600 transition">Adivinar</button>
+            </div>
+            <p id="hangman-status" class="mt-4 text-xl status-message text-gray-800"></p>
+            <p id="hangman-attempts" class="mt-2 text-lg text-gray-600"></p>
+            <p id="hangman-score" class="mt-2 text-lg text-gray-600">Tu Puntuación: 0</p>
+            <p id="hangman-bot-score" class="mt-2 text-lg text-gray-600 hidden">Puntuación del Bot: 0</p>
+            <div class="flex gap-3 mt-6">
+                <button id="hangman-reset" class="bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 transition">Nuevo Juego</button>
+                <button onclick="backToHome()" class="bg-gray-500 text-white px-6 py-3 rounded-lg hover:bg-gray-600 transition">Volver</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="memory-game" class="hidden container mx-auto py-12 bg-gradient-to-br from-green-500 to-teal-600 min-h-screen">
+        <h2 class="text-4xl font-pacifico text-white text-center mb-8 drop-shadow-lg">Memoria</h2>
+        <div class="bg-white bg-opacity-90 rounded-lg shadow-2xl p-8 max-w-lg mx-auto">
+            <p class="text-gray-700 mb-4 text-lg">Encuentra todas las parejas de animales. ¡Sube de nivel al ganar!</p>
+            <p id="memory-highscore" class="text-xl mb-4 text-gray-800 font-bold">Mejor Puntuación: 0</p>
+            <p id="memory-level" class="text-xl mb-4 text-gray-800 font-bold">Nivel: 1</p>
+            <p id="memory-turn" class="text-xl mb-4 text-gray-800 font-bold">Turno: Jugador</p>
+            <p id="memory-player-score" class="text-lg mb-4 text-gray-600">Tu Puntuación: 0</p>
+            <p id="memory-bot-score" class="text-lg mb-4 text-gray-600 hidden">Puntuación del Bot: 0</p>
+            <div id="memory-board" class="grid gap-3 mx-auto" style="max-width: 600px;"></div>
+            <p id="memory-status" class="mt-4 text-xl status-message text-gray-800"></p>
+            <div class="flex gap-3 mt-6">
+                <button id="memory-reset" class="bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 transition">Reiniciar Juego</button>
+                <button onclick="backToHome()" class="bg-gray-500 text-white px-6 py-3 rounded-lg hover:bg-gray-600 transition">Volver</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="snake-game" class="hidden container mx-auto py-12 bg-gradient-to-br from-lime-500 to-green-600 min-h-screen">
+        <h2 class="text-4xl font-pacifico text-white text-center mb-8 drop-shadow-lg">Serpiente</h2>
+        <div class="bg-white bg-opacity-90 rounded-lg shadow-2xl p-8 max-w-4xl mx-auto flex flex-col md:flex-row gap-6 justify-center">
+            <div class="text-center">
+                <p class="text-gray-700 mb-4 text-lg">Jugador</p>
+                <canvas id="snake-canvas" width="400" height="400"></canvas>
+                <p id="snake-score" class="mt-4 text-xl text-gray-800 font-bold bg-gray-100 p-3 rounded-lg">Tu Puntuación: 0</p>
+            </div>
+            <div id="snake-bot-section" class="text-center hidden">
+                <p class="text-gray-700 mb-4 text-lg">Bot</p>
+                <canvas id="snake-bot-canvas" width="400" height="400"></canvas>
+                <p id="snake-bot-score" class="mt-4 text-xl text-gray-800 font-bold bg-gray-100 p-3 rounded-lg">Puntuación del Bot: 0</p>
+            </div>
+        </div>
+        <p id="snake-highscore" class="text-xl mb-4 text-gray-800 font-bold text-center">Mejor Puntuación: 0</p>
+        <div class="flex gap-3 mt-6 justify-center">
+            <button id="snake-reset" class="bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 transition">Nuevo Juego</button>
+            <button onclick="backToHome()" class="bg-gray-500 text-white px-6 py-3 rounded-lg hover:bg-gray-600 transition">Volver</button>
+        </div>
+    </div>
+
+    <div id="tetris-game" class="hidden container mx-auto py-12 bg-gradient-to-br from-purple-500 to-indigo-600 min-h-screen">
+        <h2 class="text-4xl font-pacifico text-white text-center mb-8 drop-shadow-lg">Tetris</h2>
+        <div class="bg-white bg-opacity-90 rounded-lg shadow-2xl p-8 max-w-4xl mx-auto flex flex-col md:flex-row gap-6 justify-center">
+            <div class="flex flex-col">
+                <p class="text-gray-700 mb-4 text-lg text-center">Jugador</p>
+                <canvas id="tetris-canvas" width="300" height="600"></canvas>
+                <p id="tetris-score" class="text-xl mb-2 text-gray-800 font-bold bg-gray-100 p-3 rounded-lg">Tu Puntuación: 0</p>
+                <p id="tetris-level" class="text-xl mb-2 text-gray-800 font-bold bg-gray-100 p-3 rounded-lg">Nivel: 1</p>
+                <p class="text-xl mb-2 text-gray-800 font-bold">Siguiente pieza:</p>
+                <canvas id="tetris-preview" width="120" height="120" class="border-2 border-gray-300 rounded-lg bg-gray-100"></canvas>
+            </div>
+            <div id="tetris-bot-section" class="flex flex-col hidden">
+                <p class="text-gray-700 mb-4 text-lg text-center">Bot</p>
+                <canvas id="tetris-bot-canvas" width="300" height="600"></canvas>
+                <p id="tetris-bot-score" class="text-xl mb-2 text-gray-800 font-bold bg-gray-100 p-3 rounded-lg">Puntuación del Bot: 0</p>
+                <p id="tetris-bot-level" class="text-xl mb-2 text-gray-800 font-bold bg-gray-100 p-3 rounded-lg">Nivel: 1</p>
+                <p class="text-xl mb-2 text-gray-800 font-bold">Siguiente pieza del Bot:</p>
+                <canvas id="tetris-bot-preview" width="120" height="120" class="border-2 border-gray-300 rounded-lg bg-gray-100"></canvas>
+            </div>
+        </div>
+        <p id="tetris-highscore" class="text-xl mb-4 text-gray-800 font-bold text-center">Mejor Puntuación: 0</p>
+        <div class="flex flex-col gap-3 mt-6 items-center">
+            <p class="text-gray-700 mb-4 text-lg">Usa ←→ para mover, ↑ para rotar, ↓ para bajar, Espacio para caer, C para guardar.</p>
+            <button id="tetris-reset" class="bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 transition">Nuevo Juego</button>
+            <button onclick="backToHome()" class="bg-gray-500 text-white px-6 py-3 rounded-lg hover:bg-gray-600 transition">Volver</button>
+        </div>
+    </div>
+
+    <!-- Pie de página -->
+    <footer class="bg-gray-900 text-white text-center py-6">
+        <p class="text-lg">&copy; 2025 Los Juegos Más Bacanes. Todos los derechos reservados.</p>
+    </footer>
+
+    <script>
+        let currentGame = '';
+        let gameMode = '';
+
+        // Mostrar pantalla de selección de modo
+        function showModeSelection(gameId) {
+            currentGame = gameId;
+            document.getElementById('home-screen').classList.add('hidden');
+            document.getElementById('mode-selection').classList.remove('hidden');
+            document.getElementById('mode-selection-title').textContent = `Selecciona el modo para ${gameId.charAt(0).toUpperCase() + gameId.slice(1)}`;
+            if (gameId === 'hangman') {
+                document.getElementById('competitive-button').classList.add('hidden');
+            } else {
+                document.getElementById('competitive-button').classList.remove('hidden');
+            }
+        }
+
+        // Iniciar juego con el modo seleccionado
+        function startGame(mode) {
+            gameMode = mode;
+            document.getElementById('mode-selection').classList.add('hidden');
+            document.getElementById(`${currentGame}-game`).classList.remove('hidden');
+            if (currentGame === 'hangman') initHangman();
+            if (currentGame === 'memory') initMemory();
+            if (currentGame === 'snake') initSnake();
+            if (currentGame === 'tetris') initTetris();
+        }
+
+        function backToHome() {
+            document.getElementById('home-screen').classList.remove('hidden');
+            document.getElementById('mode-selection').classList.add('hidden');
+            document.getElementById('hangman-game').classList.add('hidden');
+            document.getElementById('memory-game').classList.add('hidden');
+            document.getElementById('snake-game').classList.add('hidden');
+            document.getElementById('tetris-game').classList.add('hidden');
+        }
+
+        // Gestión de puntuaciones altas
+        function getHighScore(game) {
+            return localStorage.getItem(`${game}-highscore`) || 0;
+        }
+
+        function setHighScore(game, score) {
+            const currentHighScore = getHighScore(game);
+            if (score > currentHighScore) {
+                localStorage.setItem(`${game}-highscore`, score);
+                document.getElementById(`${game}-highscore`).textContent = `Mejor Puntuación: ${score}`;
+            }
+        }
+
+        // Juego 1: Ahorcado (solo normal)
+        const words = ['SOL', 'LUNA', 'ESTRELLA', 'CIELO', 'MAR', 'NUBE'];
+        let selectedWord, guessedLetters, attemptsLeft, hangmanScore;
+
+        function initHangman() {
+            selectedWord = words[Math.floor(Math.random() * words.length)];
+            guessedLetters = [];
+            attemptsLeft = 6;
+            hangmanScore = 0;
+            document.getElementById('hangman-input').value = '';
+            document.getElementById('hangman-status').textContent = '';
+            document.getElementById('hangman-guess').disabled = false;
+            document.getElementById('hangman-input').disabled = false;
+            document.getElementById('hangman-highscore').textContent = `Mejor Puntuación: ${getHighScore('hangman')}`;
+            document.getElementById('hangman-score').textContent = 'Tu Puntuación: 0';
+            document.getElementById('hangman-bot-score').classList.add('hidden');
+            updateHangmanDisplay();
+        }
+
+        function updateHangmanDisplay() {
+            const wordDisplay = selectedWord
+                .split('')
+                .map(letter => guessedLetters.includes(letter) ? letter : '_')
+                .join(' ');
+            document.getElementById('hangman-word').textContent = wordDisplay;
+            document.getElementById('hangman-attempts').textContent = `Intentos restantes: ${attemptsLeft}`;
+            document.getElementById('hangman-score').textContent = `Tu Puntuación: ${hangmanScore}`;
+            if (!wordDisplay.includes('_')) {
+                hangmanScore += attemptsLeft * 10;
+                setHighScore('hangman', hangmanScore);
+                document.getElementById('hangman-status').textContent = `¡Ganaste! 🎉`;
+                document.getElementById('hangman-score').textContent = `Tu Puntuación: ${hangmanScore}`;
+                document.getElementById('hangman-guess').disabled = true;
+                document.getElementById('hangman-input').disabled = true;
+            } else if (attemptsLeft === 0) {
+                document.getElementById('hangman-status').textContent = `Perdiste. La palabra era: ${selectedWord} 😔`;
+                document.getElementById('hangman-guess').disabled = true;
+                document.getElementById('hangman-input').disabled = true;
+                setHighScore('hangman', hangmanScore);
+            }
+        }
+
+        document.getElementById('hangman-guess').addEventListener('click', () => {
+            const input = document.getElementById('hangman-input').value.toUpperCase();
+            if (!input || !/^[A-Z]$/.test(input)) {
+                document.getElementById('hangman-status').textContent = 'Por favor, ingresa una letra válida. 😕';
+                return;
+            }
+            if (guessedLetters.includes(input)) {
+                document.getElementById('hangman-status').textContent = 'Ya intentaste esa letra. 😐';
+                document.getElementById('hangman-input').value = '';
+                return;
+            }
+            guessedLetters.push(input);
+            if (!selectedWord.includes(input)) {
+                attemptsLeft--;
+            } else {
+                hangmanScore += attemptsLeft * 5;
+            }
+            document.getElementById('hangman-status').textContent = '';
+            document.getElementById('hangman-input').value = '';
+            updateHangmanDisplay();
+        });
+
+        document.getElementById('hangman-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                document.getElementById('hangman-guess').click();
+            }
+        });
+
+        document.getElementById('hangman-reset').addEventListener('click', initHangman);
+
+        // Juego 2: Memoria
+        const allAnimals = ['🐘', '🦒', '🦁', '🐒', '🐅', '🐻', '🦓', '🦒', '🐘', '🦒'];
+        let level = 1;
+        let currentAnimals = [];
+        let flippedCards = [];
+        let matchedPairs = 0;
+        let isProcessing = false;
+        let memoryPlayerScore = 0;
+        let memoryBotScore = 0;
+        let currentTurn = 'player';
+
+        function shuffle(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function initMemory() {
+            flippedCards = [];
+            matchedPairs = 0;
+            isProcessing = false;
+            memoryPlayerScore = 0;
+            memoryBotScore = 0;
+            currentTurn = 'player';
+            document.getElementById('memory-status').textContent = '';
+            document.getElementById('memory-level').textContent = `Nivel: ${level}`;
+            document.getElementById('memory-turn').textContent = `Turno: Jugador`;
+            document.getElementById('memory-highscore').textContent = `Mejor Puntuación: ${getHighScore('memory')}`;
+            document.getElementById('memory-player-score').textContent = `Tu Puntuación: 0`;
+            document.getElementById('memory-bot-score').classList.add('hidden');
+            if (gameMode === 'competitive') {
+                document.getElementById('memory-bot-score').classList.remove('hidden');
+                document.getElementById('memory-bot-score').textContent = `Puntuación del Bot: 0`;
+            }
+            const numPairs = 4 + (level - 1) * 2;
+            currentAnimals = shuffle(allAnimals.slice(0, numPairs).flatMap(animal => [animal, animal]));
+            const board = document.getElementById('memory-board');
+            board.innerHTML = '';
+            board.classList.remove('grid-cols-4', 'grid-cols-5', 'grid-cols-6', 'grid-cols-7', 'grid-cols-8');
+            board.classList.add(`grid-cols-${Math.ceil(Math.sqrt(currentAnimals.length))}`);
+            currentAnimals.forEach((value, index) => {
+                const card = document.createElement('div');
+                card.classList.add('card', 'bg-gray-200', 'relative');
+                card.dataset.value = value;
+                card.dataset.index = index;
+                const inner = document.createElement('div');
+                inner.textContent = value;
+                inner.classList.add('absolute', 'inset-0', 'flex', 'items-center', 'justify-center', 'opacity-0');
+                card.appendChild(inner);
+                card.addEventListener('click', () => {
+                    if (currentTurn === 'player') flipCard.call(card);
+                });
+                board.appendChild(card);
+            });
+        }
+
+        function flipCard() {
+            if (isProcessing || flippedCards.includes(this) || this.classList.contains('matched') || currentTurn !== 'player') return;
+            this.classList.add('flipped');
+            this.querySelector('div').classList.remove('opacity-0');
+            flippedCards.push(this);
+            if (flippedCards.length === 2) {
+                isProcessing = true;
+                setTimeout(checkMatch, 1000);
+            }
+        }
+
+        function checkMatch(player = true) {
+            const [card1, card2] = flippedCards;
+            if (card1.dataset.value === card2.dataset.value) {
+                card1.classList.add('matched');
+                card2.classList.add('matched');
+                matchedPairs++;
+                if (player) {
+                    memoryPlayerScore += 10 * level;
+                    document.getElementById('memory-player-score').textContent = `Tu Puntuación: ${memoryPlayerScore}`;
+                    setHighScore('memory', memoryPlayerScore);
+                } else {
+                    memoryBotScore += 10 * level;
+                    document.getElementById('memory-bot-score').textContent = `Puntuación del Bot: ${memoryBotScore}`;
+                }
+                if (matchedPairs === currentAnimals.length / 2) {
+                    document.getElementById('memory-status').textContent = `¡Ganaste el nivel ${level}! 🎉`;
+                    setTimeout(() => {
+                        level++;
+                        initMemory();
+                    }, 1000);
+                }
+                if (gameMode === 'competitive') {
+                    currentTurn = player ? 'bot' : 'player';
+                }
+            } else {
+                card1.classList.remove('flipped');
+                card2.classList.remove('flipped');
+                card1.querySelector('div').classList.add('opacity-0');
+                card2.querySelector('div').classList.add('opacity-0');
+                if (gameMode === 'competitive') {
+                    currentTurn = player ? 'bot' : 'player';
+                    document.getElementById('memory-turn').textContent = `Turno: ${currentTurn === 'player' ? 'Jugador' : 'Bot'}`;
+                }
+            }
+            flippedCards = [];
+            isProcessing = false;
+            if (gameMode === 'competitive' && currentTurn === 'bot' && matchedPairs < currentAnimals.length / 2) {
+                setTimeout(botMemoryTurn, 1000);
+            }
+        }
+
+        function botMemoryTurn() {
+            if (currentTurn !== 'bot' || isProcessing) return;
+            const cards = Array.from(document.querySelectorAll('#memory-board .card:not(.matched):not(.flipped)'));
+            if (cards.length < 2) return;
+            const botKnownCards = {};
+            currentAnimals.forEach((value, index) => {
+                if (!botKnownCards[value]) botKnownCards[value] = [];
+                botKnownCards[value].push(index);
+            });
+            let matchFound = false;
+            for (let value in botKnownCards) {
+                const indices = botKnownCards[value].filter(i => !document.querySelector(`[data-index="${i}"].matched`));
+                if (indices.length === 2) {
+                    const card1 = document.querySelector(`[data-index="${indices[0]}"]`);
+                    const card2 = document.querySelector(`[data-index="${indices[1]}"]`);
+                    card1.classList.add('flipped');
+                    card1.querySelector('div').classList.remove('opacity-0');
+                    card2.classList.add('flipped');
+                    card2.querySelector('div').classList.remove('opacity-0');
+                    flippedCards = [card1, card2];
+                    matchFound = true;
+                    break;
+                }
+            }
+            if (!matchFound) {
+                const card1 = cards[Math.floor(Math.random() * cards.length)];
+                card1.classList.add('flipped');
+                card1.querySelector('div').classList.remove('opacity-0');
+                let cardsWithoutCard1 = cards.filter(c => c !== card1);
+                const card2 = cardsWithoutCard1[Math.floor(Math.random() * cardsWithoutCard1.length)];
+                card2.classList.add('flipped');
+                card2.querySelector('div').classList.remove('opacity-0');
+                flippedCards = [card1, card2];
+            }
+            isProcessing = true;
+            setTimeout(() => checkMatch(false), 1000);
+        }
+
+        document.getElementById('memory-reset').addEventListener('click', () => {
+            level = 1;
+            initMemory();
+        });
+
+        // Juego 3: Serpiente
+        let snake, food, direction, snakeScore, snakeGameLoop;
+        let botSnake, botFood, botDirection, botSnakeScore, botSnakeGameLoop;
+
+        function initSnake() {
+            const canvas = document.getElementById('snake-canvas');
+            const ctx = canvas.getContext('2d');
+            const gridSize = 20;
+            const tileCount = canvas.width / gridSize;
+
+            snake = [{ x: 10, y: 10 }];
+            food = { x: Math.floor(Math.random() * tileCount), y: Math.floor(Math.random() * tileCount) };
+            direction = 'right';
+            snakeScore = 0;
+            document.getElementById('snake-score').textContent = `Tu Puntuación: 0`;
+            document.getElementById('snake-highscore').textContent = `Mejor Puntuación: ${getHighScore('snake')}`;
+            if (snakeGameLoop) clearInterval(snakeGameLoop);
+
+            document.getElementById('snake-bot-section').classList.add('hidden');
+            if (gameMode === 'competitive') {
+                const botCanvas = document.getElementById('snake-bot-canvas');
+                const botCtx = botCanvas.getContext('2d');
+                botSnake = [{ x: 10, y: 10 }];
+                botFood = { x: Math.floor(Math.random() * tileCount), y: Math.floor(Math.random() * tileCount) };
+                botDirection = 'right';
+                botSnakeScore = 0;
+                document.getElementById('snake-bot-score').textContent = `Puntuación del Bot: 0`;
+                document.getElementById('snake-bot-section').classList.remove('hidden');
+                if (botSnakeGameLoop) clearInterval(botSnakeGameLoop);
+                botSnakeGameLoop = setInterval(() => updateSnake(true, botCtx, gridSize, tileCount), 120);
+            }
+
+            function draw(ctx, snake, food) {
+                ctx.fillStyle = '#228B22';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#32CD32';
+                snake.forEach(segment => {
+                    ctx.beginPath();
+                    ctx.arc(segment.x * gridSize + gridSize / 2, segment.y * gridSize + gridSize / 2, gridSize / 2 - 2, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                ctx.fillStyle = '#FF4500';
+                ctx.beginPath();
+                ctx.arc(food.x * gridSize + gridSize / 2, food.y * gridSize + gridSize / 2, gridSize / 2 - 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            function updateSnake(isBot = false, ctx, gridSize, tileCount) {
+                let head, currentSnake, currentFood, currentDirection, currentScore, scoreElement;
+                if (isBot) {
+                    head = { x: botSnake[0].x, y: botSnake[0].y };
+                    currentSnake = botSnake;
+                    currentFood = botFood;
+                    currentDirection = botDirection;
+                    currentScore = botSnakeScore;
+                    scoreElement = 'snake-bot-score';
+                    const dx = currentFood.x - head.x;
+                    const dy = currentFood.y - head.y;
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        botDirection = dx > 0 ? 'right' : 'left';
+                    } else {
+                        botDirection = dy > 0 ? 'down' : 'up';
+                    }
+                    currentDirection = botDirection;
+                } else {
+                    head = { x: snake[0].x, y: snake[0].y };
+                    currentSnake = snake;
+                    currentFood = food;
+                    currentDirection = direction;
+                    currentScore = snakeScore;
+                    scoreElement = 'snake-score';
+                }
+                if (currentDirection === 'right') head.x++;
+                else if (currentDirection === 'left') head.x--;
+                else if (currentDirection === 'up') head.y--;
+                else if (currentDirection === 'down') head.y++;
+
+                if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount || currentSnake.some(segment => segment.x === head.x && segment.y === head.y)) {
+                    if (isBot) {
+                        clearInterval(botSnakeGameLoop);
+                        document.getElementById(scoreElement).textContent = `¡Bot perdido! Puntuación: ${currentScore} 😔`;
+                    } else {
+                        clearInterval(snakeGameLoop);
+                        document.getElementById(scoreElement).textContent = `¡Juego terminado! Tu Puntuación: ${currentScore} 😔`;
+                        setHighScore('snake', currentScore);
+                        if (gameMode === 'competitive') clearInterval(botSnakeGameLoop);
+                    }
+                    return;
+                }
+
+                currentSnake.unshift(head);
+                if (head.x === currentFood.x && head.y === currentFood.y) {
+                    if (isBot) {
+                        botSnakeScore++;
+                        botFood = { x: Math.floor(Math.random() * tileCount), y: Math.floor(Math.random() * tileCount) };
+                        document.getElementById(scoreElement).textContent = `Puntuación del Bot: ${botSnakeScore}`;
+                    } else {
+                        snakeScore++;
+                        food = { x: Math.floor(Math.random() * tileCount), y: Math.floor(Math.random() * tileCount) };
+                        document.getElementById(scoreElement).textContent = `Tu Puntuación: ${snakeScore}`;
+                    }
+                } else {
+                    currentSnake.pop();
+                }
+                draw(ctx, currentSnake, currentFood);
+            }
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowUp' && direction !== 'down') direction = 'up';
+                else if (e.key === 'ArrowDown' && direction !== 'up') direction = 'down';
+                else if (e.key === 'ArrowLeft' && direction !== 'right') direction = 'left';
+                else if (e.key === 'ArrowRight' && direction !== 'left') direction = 'right';
+            });
+
+            snakeGameLoop = setInterval(() => updateSnake(false, ctx, gridSize, tileCount), 100);
+            draw(ctx, snake, food);
+        }
+
+        document.getElementById('snake-reset').addEventListener('click', initSnake);
+
+        // Juego 4: Tetris Avanzado
+        let tetrisBoard, currentPiece, nextPiece, heldPiece, canHold, tetrisPlayerScore, tetrisLevel, linesCleared, tetrisLoop;
+        let botTetrisBoard, botCurrentPiece, botNextPiece, botHeldPiece, botCanHold, botTetrisScore, botTetrisLevel, botLinesCleared, botTetrisLoop;
+
+        function initTetris() {
+            const canvas = document.getElementById('tetris-canvas');
+            const ctx = canvas.getContext('2d');
+            const previewCanvas = document.getElementById('tetris-preview');
+            const previewCtx = previewCanvas.getContext('2d');
+            const gridSize = 30;
+            const cols = canvas.width / gridSize;
+            const rows = canvas.height / gridSize;
+
+            tetrisBoard = Array(rows).fill().map(() => Array(cols).fill(0));
+            tetrisPlayerScore = 0;
+            tetrisLevel = 1;
+            linesCleared = 0;
+            heldPiece = null;
+            canHold = true;
+            document.getElementById('tetris-score').textContent = `Tu Puntuación: 0`;
+            document.getElementById('tetris-level').textContent = `Nivel: ${tetrisLevel}`;
+            document.getElementById('tetris-highscore').textContent = `Mejor Puntuación: ${getHighScore('tetris')}`;
+            if (tetrisLoop) clearInterval(tetrisLoop);
+
+            const pieces = [
+                { shape: [[1, 1, 1, 1]], color: '#00FFFF' }, // I
+                { shape: [[1, 1], [1, 1]], color: '#FFFF00' }, // O
+                { shape: [[1, 1, 1], [0, 1, 0]], color: '#800080' }, // T
+                { shape: [[1, 1, 1], [1, 0, 0]], color: '#FFA500' }, // L
+                { shape: [[1, 1, 1], [0, 0, 1]], color: '#0000FF' }, // J
+                { shape: [[1, 1, 0], [0, 1, 1]], color: '#00FF00' }, // S
+                { shape: [[0, 1, 1], [1, 1, 0]], color: '#FF0000' } // Z
+            ];
+
+            function newPiece() {
+                const piece = pieces[Math.floor(Math.random() * pieces.length)];
+                return {
+                    shape: piece.shape.map(row => row.slice()),
+                    color: piece.color,
+                    x: Math.floor(cols / 2) - Math.floor(piece.shape[0].length / 2),
+                    y: 0
+                };
+            }
+
+            currentPiece = newPiece();
+            nextPiece = newPiece();
+
+            document.getElementById('tetris-bot-section').classList.add('hidden');
+            if (gameMode === 'competitive') {
+                const botCanvas = document.getElementById('tetris-bot-canvas');
+                const botCtx = botCanvas.getContext('2d');
+                const botPreviewCanvas = document.getElementById('tetris-bot-preview');
+                const botPreviewCtx = botPreviewCanvas.getContext('2d');
+                botTetrisBoard = Array(rows).fill().map(() => Array(cols).fill(0));
+                botTetrisScore = 0;
+                botTetrisLevel = 1;
+                botLinesCleared = 0;
+                botHeldPiece = null;
+                botCanHold = true;
+                botCurrentPiece = newPiece();
+                botNextPiece = newPiece();
+                document.getElementById('tetris-bot-score').textContent = `Puntuación del Bot: 0`;
+                document.getElementById('tetris-bot-level').textContent = `Nivel: ${botTetrisLevel}`;
+                document.getElementById('tetris-bot-section').classList.remove('hidden');
+                if (botTetrisLoop) clearInterval(botTetrisLoop);
+                botTetrisLoop = setInterval(() => updateTetris(true, botCtx, botPreviewCtx, gridSize, cols, rows), 1000 / botTetrisLevel);
+            }
+
+            function draw(ctx, previewCtx, board, currentPiece, nextPiece) {
+                ctx.fillStyle = '#1a1a2e';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                for (let y = 0; y < rows; y++) {
+                    for (let x = 0; x < cols; x++) {
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                        ctx.strokeRect(x * gridSize, y * gridSize, gridSize, gridSize);
+                    }
+                }
+                board.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value) {
+                            ctx.fillStyle = value;
+                            ctx.fillRect(x * gridSize + 2, y * gridSize + 2, gridSize - 4, gridSize - 4);
+                            ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                            ctx.strokeRect(x * gridSize + 2, y * gridSize + 2, gridSize - 4, gridSize - 4);
+                        }
+                    });
+                });
+                ctx.fillStyle = currentPiece.color;
+                currentPiece.shape.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value) {
+                            ctx.fillRect((currentPiece.x + x) * gridSize + 2, (currentPiece.y + y) * gridSize + 2, gridSize - 4, gridSize - 4);
+                            ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                            ctx.strokeRect((currentPiece.x + x) * gridSize + 2, (currentPiece.y + y) * gridSize + 2, gridSize - 4, gridSize - 4);
+                        }
+                    });
+                });
+
+                previewCtx.fillStyle = '#2a2a4e';
+                previewCtx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+                previewCtx.fillStyle = nextPiece.color;
+                nextPiece.shape.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value) {
+                            previewCtx.fillRect(x * 30 + 30, y * 30 + 30, 26, 26);
+                            previewCtx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                            previewCtx.strokeRect(x * 30 + 30, y * 30 + 30, 26, 26);
+                        }
+                    });
+                });
+            }
+
+            function collide(piece, board) {
+                return piece.shape.some((row, y) => {
+                    return row.some((value, x) => {
+                        if (value) {
+                            const newX = piece.x + x;
+                            const newY = piece.y + y;
+                            return newX < 0 || newX >= cols || newY >= rows || (newY >= 0 && board[newY][newX]);
+                        }
+                        return false;
+                    });
+                });
+            }
+
+            function merge(piece, board) {
+                piece.shape.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value) {
+                            board[piece.y + y][piece.x + x] = piece.color;
+                        }
+                    });
+                });
+            }
+
+            function clearLines(board, isBot = false) {
+                let lines = 0;
+                const filteredBoard = board.filter(row => !row.every(cell => cell));
+                lines = board.length - filteredBoard.length;
+                while (filteredBoard.length < rows) {
+                    filteredBoard.unshift(Array(cols).fill(0));
+                }
+                if (isBot) {
+                    botLinesCleared += lines;
+                    if (lines > 0) {
+                        const points = [0, 100, 200, 400, 800][lines];
+                        botTetrisScore += points;
+                        document.getElementById('tetris-bot-score').textContent = `Puntuación del Bot: ${botTetrisScore}`;
+                        if (botLinesCleared >= botTetrisLevel * 5) {
+                            botTetrisLevel++;
+                            document.getElementById('tetris-bot-level').textContent = `Nivel: ${botTetrisLevel}`;
+                            clearInterval(botTetrisLoop);
+                            botTetrisLoop = setInterval(() => updateTetris(true, botCtx, botPreviewCtx, gridSize, cols, rows), 1000 / botTetrisLevel);
+                        }
+                    }
+                    return filteredBoard;
+                } else {
+                    linesCleared += lines;
+                    if (lines > 0) {
+                        const points = [0, 100, 200, 400, 800][lines];
+                        tetrisPlayerScore += points;
+                        document.getElementById('tetris-score').textContent = `Tu Puntuación: ${tetrisPlayerScore}`;
+                        setHighScore('tetris', tetrisPlayerScore);
+                        if (linesCleared >= tetrisLevel * 5) {
+                            tetrisLevel++;
+                            document.getElementById('tetris-level').textContent = `Nivel: ${tetrisLevel}`;
+                            clearInterval(tetrisLoop);
+                            tetrisLoop = setInterval(() => updateTetris(false, ctx, previewCtx, gridSize, cols, rows), 1000 / tetrisLevel);
+                        }
+                    }
+                    return filteredBoard;
+                }
+            }
+
+            function rotatePiece(piece) {
+                const originalShape = piece.shape.map(row => row.slice());
+                piece.shape = piece.shape[0].map((_, i) => piece.shape.map(row => row[i]).reverse());
+                return originalShape;
+            }
+
+            function holdPiece(isBot = false) {
+                if (isBot ? !botCanHold : !canHold) return;
+                if (isBot) {
+                    if (!botHeldPiece) {
+                        botHeldPiece = botCurrentPiece;
+                        botCurrentPiece = botNextPiece;
+                        botNextPiece = newPiece();
+                    } else {
+                        [botHeldPiece, botCurrentPiece] = [botCurrentPiece, botHeldPiece];
+                        botCurrentPiece.x = Math.floor(cols / 2) - Math.floor(botCurrentPiece.shape[0].length / 2);
+                        botCurrentPiece.y = 0;
+                    }
+                    botCanHold = false;
+                } else {
+                    if (!heldPiece) {
+                        heldPiece = currentPiece;
+                        currentPiece = nextPiece;
+                        nextPiece = newPiece();
+                    } else {
+                        [heldPiece, currentPiece] = [currentPiece, heldPiece];
+                        currentPiece.x = Math.floor(cols / 2) - Math.floor(currentPiece.shape[0].length / 2);
+                        currentPiece.y = 0;
+                    }
+                    canHold = false;
+                }
+            }
+
+            function updateTetris(isBot = false, ctx, previewCtx, gridSize, cols, rows) {
+                let piece, board, next, hold, can, scoreElement, level;
+                if (isBot) {
+                    piece = botCurrentPiece;
+                    board = botTetrisBoard;
+                    next = botNextPiece;
+                    hold = botHeldPiece;
+                    can = botCanHold;
+                    scoreElement = 'tetris-bot-score';
+                    level = botTetrisLevel;
+                } else {
+                    piece = currentPiece;
+                    board = tetrisBoard;
+                    next = nextPiece;
+                    hold = heldPiece;
+                    can = canHold;
+                    scoreElement = 'tetris-score';
+                    level = tetrisLevel;
+                }
+                piece.y++;
+                if (collide(piece, board)) {
+                    piece.y--;
+                    merge(piece, board);
+                    if (isBot) {
+                        botTetrisBoard = clearLines(board, true);
+                    } else {
+                        tetrisBoard = clearLines(board, false);
+                    }
+                    if (isBot) {
+                        botCurrentPiece = botNextPiece;
+                        botNextPiece = newPiece();
+                        botCanHold = true;
+                    } else {
+                        currentPiece = nextPiece;
+                        nextPiece = newPiece();
+                        canHold = true;
+                    }
+                    if (collide(piece, board)) {
+                        if (isBot) {
+                            clearInterval(botTetrisLoop);
+                            document.getElementById(scoreElement).textContent = `¡Bot perdido! Puntuación: ${botTetrisScore} 😔`;
+                        } else {
+                            clearInterval(tetrisLoop);
+                            document.getElementById(scoreElement).textContent = `¡Juego terminado! Tu Puntuación: ${tetrisPlayerScore} 😔`;
+                            setHighScore('tetris', tetrisPlayerScore);
+                            if (gameMode === 'competitive') clearInterval(botTetrisLoop);
+                        }
+                        return;
+                    }
+                }
+                draw(ctx, previewCtx, board, piece, next);
+                if (isBot) {
+                    // Bot logic for movement
+                    let bestX = piece.x;
+                    let bestRotation = 0;
+                    let bestScore = -Infinity;
+                    for (let rot = 0; rot < 4; rot++) {
+                        let testPiece = { ...piece, shape: rotatePiece(piece) };
+                        for (let x = 0; x < cols; x++) {
+                            testPiece.x = x;
+                            let y = testPiece.y;
+                            while (!collide(testPiece, board)) y++;
+                            y--;
+                            testPiece.y = y;
+                            let testBoard = board.map(row => row.slice());
+                            merge(testPiece, testBoard);
+                            let score = evaluateTetris(testBoard);
+                            if (score > bestScore) {
+                                bestScore = score;
+                                bestX = x;
+                                bestRotation = rot;
+                            }
+                        }
+                        piece.shape = rotatePiece(piece); // rotate back
+                    }
+                    for (let i = 0; i < bestRotation; i++) {
+                        piece.shape = rotatePiece(piece);
+                    }
+                    piece.x = bestX;
+                }
+            }
+
+            function evaluateTetris(board) {
+                let height = 0;
+                let holes = 0;
+                let lines = 0;
+                board.forEach((row, y) => {
+                    if (row.every(cell => cell)) lines++;
+                    row.forEach((cell, x) => {
+                        if (cell) height = Math.max(height, rows - y);
+                        if (!cell && y > 0 && board[y - 1][x]) holes++;
+                    });
+                });
+                return lines * 100 - height * 10 - holes * 50;
+            }
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowLeft') {
+                    currentPiece.x--;
+                    if (collide(currentPiece, tetrisBoard)) currentPiece.x++;
+                } else if (e.key === 'ArrowRight') {
+                    currentPiece.x++;
+                    if (collide(currentPiece, tetrisBoard)) currentPiece.x--;
+                } else if (e.key === 'ArrowDown') {
+                    updateTetris(false, ctx, previewCtx, gridSize, cols, rows);
+                } else if (e.key === 'ArrowUp') {
+                    const original = rotatePiece(currentPiece);
+                    if (collide(currentPiece, tetrisBoard)) {
+                        currentPiece.shape = original;
+                    }
+                } else if (e.key === ' ') {
+                    while (!collide(currentPiece, tetrisBoard)) currentPiece.y++;
+                    currentPiece.y--;
+                    updateTetris(false, ctx, previewCtx, gridSize, cols, rows);
+                } else if (e.key === 'c' || e.key === 'C') {
+                    holdPiece(false);
+                }
+                draw(ctx, previewCtx, tetrisBoard, currentPiece, nextPiece);
+            });
+
+            tetrisLoop = setInterval(() => updateTetris(false, ctx, previewCtx, gridSize, cols, rows), 1000 / tetrisLevel);
+            draw(ctx, previewCtx, tetrisBoard, currentPiece, nextPiece);
+        }
+
+        document.getElementById('tetris-reset').addEventListener('click', initTetris);
+
+        // Inicializar juegos
+        initHangman();
+        initMemory();
+    </script>
+</body>
+</html>
